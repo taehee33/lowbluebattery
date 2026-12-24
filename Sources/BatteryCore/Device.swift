@@ -97,26 +97,30 @@ public struct Snapshot: Codable, Equatable, Sendable {
     /// 사용자가 숨긴 기기. 설정에서 다시 켤 수 있도록 함께 저장한다.
     public var hidden: [Device]
     public var lowThreshold: Int
+    /// 이 값 이하는 노랑, 넘으면 초록으로 표시한다. nil이면 단계별 색을 쓰지 않는다.
+    public var mediumThreshold: Int?
     public var fullThreshold: Int
     public var updatedAt: Date
 
     public var all: [Device] { devices + hidden }
 
     public init(devices: [Device], hidden: [Device] = [], lowThreshold: Int,
-                fullThreshold: Int = Snapshot.standardFullThreshold, updatedAt: Date) {
+                mediumThreshold: Int? = nil, fullThreshold: Int = Snapshot.standardFullThreshold, updatedAt: Date) {
         self.devices = devices
         self.hidden = hidden
         self.lowThreshold = lowThreshold
+        self.mediumThreshold = mediumThreshold
         self.fullThreshold = fullThreshold
         self.updatedAt = updatedAt
     }
 
-    /// 충전 완료 기준이 없던 버전에서 저장한 파일도 읽는다.
+    /// 나중에 추가된 기준이 없던 버전에서 저장한 파일도 읽는다.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         devices = try c.decode([Device].self, forKey: .devices)
         hidden = try c.decode([Device].self, forKey: .hidden)
         lowThreshold = try c.decode(Int.self, forKey: .lowThreshold)
+        mediumThreshold = try c.decodeIfPresent(Int.self, forKey: .mediumThreshold)
         fullThreshold = try c.decodeIfPresent(Int.self, forKey: .fullThreshold) ?? Self.standardFullThreshold
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
     }

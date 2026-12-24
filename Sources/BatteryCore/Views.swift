@@ -15,12 +15,12 @@ public enum BarStyle: String, CaseIterable, Identifiable, Sendable {
 
 struct Meter: View {
     let device: Device
-    let low: Bool
+    let level: BatteryLevel?
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(.primary.opacity(0.12))
-                Capsule().fill(low ? Color.red : .primary.opacity(0.55))
+                Capsule().fill(level?.fill ?? .primary.opacity(0.55))
                     .frame(width: max(5, g.size.width * Double(device.percent) / 100))
             }
         }
@@ -31,13 +31,13 @@ struct Meter: View {
 
 struct PercentText: View {
     let device: Device
-    let low: Bool
+    let level: BatteryLevel?
     var body: some View {
         HStack(spacing: 2) {
             if device.isCharging { Image(systemName: "bolt.fill").imageScale(.small).accessibilityLabel("충전 중") }
             Text("\(device.percent)%").monospacedDigit()
         }
-        .foregroundStyle(low ? Color.red : .primary)
+        .foregroundStyle(level?.text ?? .primary)
     }
 }
 
@@ -62,7 +62,7 @@ public struct BarLabel: View {
                 case .all: ForEach(connected) { item($0, suffix: "") }
                 case .icon:
                     Image(systemName: Self.batterySymbol(lowest.percent))
-                        .foregroundStyle(low(lowest) ? Color.red : .primary)
+                        .foregroundStyle(snapshot.level(of: lowest)?.text ?? .primary)
                 }
             } else {
                 Image(systemName: "battery.0percent").foregroundStyle(.secondary)
@@ -79,7 +79,7 @@ public struct BarLabel: View {
             if d.isCharging { Image(systemName: "bolt.fill").font(.system(size: 9)) }
             Text("\(d.percent)\(suffix)").monospacedDigit()
         }
-        .foregroundStyle(low(d) ? Color.red : .primary)
+        .foregroundStyle(snapshot.level(of: d)?.text ?? .primary)
     }
 
     static func batterySymbol(_ percent: Int) -> String {
@@ -141,7 +141,7 @@ public struct PanelView: View {
     }
 
     private func row(_ d: Device) -> some View {
-        let low = d.isLow(threshold: snapshot.lowThreshold)
+        let level = snapshot.level(of: d)
         return HStack(alignment: .top, spacing: 10) {
             DeviceIcon(device: d).font(.system(size: 16)).frame(width: 24, height: 20)
             VStack(alignment: .leading, spacing: 6) {
@@ -151,9 +151,9 @@ public struct PanelView: View {
                         Text(d.detail(fullThreshold: snapshot.fullThreshold)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    PercentText(device: d, low: low).fontWeight(.medium)
+                    PercentText(device: d, level: level).fontWeight(.medium)
                 }
-                Meter(device: d, low: low)
+                Meter(device: d, level: level)
             }
         }
         .opacity(d.isConnected ? 1 : 0.5)
@@ -185,7 +185,7 @@ public struct SmallWidgetView: View {
 
     public var body: some View {
         if let snapshot, let d = snapshot.lowest {
-            let low = d.isLow(threshold: snapshot.lowThreshold)
+            let level = snapshot.level(of: d)
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     DeviceIcon(device: d).font(.system(size: 20))
@@ -193,10 +193,10 @@ public struct SmallWidgetView: View {
                     StaleMark(snapshot: snapshot, now: now)
                 }
                 Spacer(minLength: 0)
-                PercentText(device: d, low: low).font(.system(size: 34, weight: .medium))
+                PercentText(device: d, level: level).font(.system(size: 34, weight: .medium))
                 Text(d.name).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.75)
                     .padding(.top, 2).padding(.bottom, 8)
-                Meter(device: d, low: low)
+                Meter(device: d, level: level)
             }
             .opacity(d.isConnected ? 1 : 0.5)
         } else { EmptyWidgetView() }
@@ -212,13 +212,13 @@ public struct MediumWidgetView: View {
         if let snapshot, !snapshot.devices.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(snapshot.devices.prefix(4)) { d in
-                    let low = d.isLow(threshold: snapshot.lowThreshold)
+                    let level = snapshot.level(of: d)
                     HStack(spacing: 8) {
                         DeviceIcon(device: d).font(.system(size: 15)).frame(width: 22)
                         Text(d.name).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.75)
                         Spacer(minLength: 4)
-                        Meter(device: d, low: low).frame(width: 56)
-                        PercentText(device: d, low: low).font(.system(size: 13, weight: .medium))
+                        Meter(device: d, level: level).frame(width: 56)
+                        PercentText(device: d, level: level).font(.system(size: 13, weight: .medium))
                             .frame(width: 48, alignment: .trailing)
                     }
                     .frame(maxHeight: .infinity)

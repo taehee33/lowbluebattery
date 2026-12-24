@@ -17,6 +17,22 @@ final class BatteryModel: ObservableObject {
         didSet {
             defaults.set(lowThreshold, forKey: "lowThreshold")
             snapshot.lowThreshold = lowThreshold
+            if mediumThreshold < lowThreshold + Snapshot.levelGap { mediumThreshold = lowThreshold + Snapshot.levelGap }
+            publishToWidget()
+        }
+    }
+    /// 잔량에 따라 초록, 노랑, 빨강으로 표시할지.
+    @Published var showsLevels: Bool {
+        didSet {
+            defaults.set(showsLevels, forKey: "showsLevels")
+            snapshot.mediumThreshold = showsLevels ? mediumThreshold : nil
+            publishToWidget()
+        }
+    }
+    @Published var mediumThreshold: Int {
+        didSet {
+            defaults.set(mediumThreshold, forKey: "mediumThreshold")
+            snapshot.mediumThreshold = showsLevels ? mediumThreshold : nil
             publishToWidget()
         }
     }
@@ -44,12 +60,17 @@ final class BatteryModel: ObservableObject {
     private var refreshAgain = false
 
     init() {
-        defaults.register(defaults: ["lowThreshold": 25, "fullThreshold": Snapshot.standardFullThreshold,
+        defaults.register(defaults: ["lowThreshold": 25, "mediumThreshold": 50, "showsLevels": true,
+                                     "fullThreshold": Snapshot.standardFullThreshold,
                                      "alertsEnabled": true])
         let threshold = defaults.integer(forKey: "lowThreshold")
+        let medium = max(defaults.integer(forKey: "mediumThreshold"), threshold + Snapshot.levelGap)
+        let levels = defaults.bool(forKey: "showsLevels")
         let full = defaults.integer(forKey: "fullThreshold")
         barStyle = defaults.string(forKey: "barStyle").flatMap(BarStyle.init) ?? .standard
         lowThreshold = threshold
+        mediumThreshold = medium
+        showsLevels = levels
         fullThreshold = full
         alertsEnabled = defaults.bool(forKey: "alertsEnabled")
         let hidden = Set(defaults.stringArray(forKey: "hiddenDevices") ?? [])
@@ -61,6 +82,7 @@ final class BatteryModel: ObservableObject {
             .flatMap { try? JSONDecoder().decode(AlertPolicy.self, from: $0) } ?? AlertPolicy()
         var saved = SnapshotStore.load() ?? Snapshot(devices: [], lowThreshold: threshold, updatedAt: .now)
         saved.lowThreshold = threshold
+        saved.mediumThreshold = levels ? medium : nil
         saved.fullThreshold = full
         snapshot = Self.arranged(saved, styles, hidden)
     }
@@ -104,6 +126,7 @@ final class BatteryModel: ObservableObject {
         let devices = DeviceMerger.merge(ghub: ghub, accessories: estimator.apply(to: accessories),
                                          previous: snapshot.all)
         snapshot = Self.arranged(Snapshot(devices: devices, lowThreshold: lowThreshold,
+                                          mediumThreshold: showsLevels ? mediumThreshold : nil,
                                           fullThreshold: fullThreshold, updatedAt: .now),
                                  appearances, hiddenIDs)
         publishToWidget()
@@ -152,6 +175,7 @@ final class BatteryModel: ObservableObject {
         }
         // 위젯 갱신 횟수는 제한되므로 보이는 값이 바뀌었거나 오래됐을 때만 요청한다.
         if let last = widgetSnapshot, last.lowThreshold == snapshot.lowThreshold,
+           last.mediumThreshold == snapshot.mediumThreshold,
            Self.visible(last) == Self.visible(snapshot),
            snapshot.updatedAt.timeIntervalSince(last.updatedAt) < 30 * 60 { return }
         widgetSnapshot = snapshot

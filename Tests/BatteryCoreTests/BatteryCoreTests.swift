@@ -140,6 +140,17 @@ final class BatteryCoreTests: XCTestCase {
         XCTAssertEqual(p.evaluate([charging], threshold: 25, fullThreshold: 80).count, 1)
     }
 
+    func testLevels() throws {
+        var s = Snapshot(devices: [], lowThreshold: 25, mediumThreshold: 50, updatedAt: .now)
+        XCTAssertEqual([25, 26, 50, 51].map { s.level(of: device("m", $0)) }, [.low, .medium, .medium, .high])
+        XCTAssertEqual(s.level(of: device("m", 10, charging: true)), .low, "충전 중에도 잔량대로 표시한다")
+        XCTAssertEqual(try JSONDecoder().decode(Snapshot.self, from: JSONEncoder().encode(s)), s)
+        s.mediumThreshold = nil
+        XCTAssertEqual([25, 26, 90].map { s.level(of: device("m", $0)) }, [.low, nil, nil])
+        XCTAssertNil(s.level(of: device("m", 10, charging: true)))
+        XCTAssertEqual(try JSONDecoder().decode(Snapshot.self, from: JSONEncoder().encode(s)), s)
+    }
+
     @MainActor func testPercentInput() {
         XCTAssertEqual(PercentField.parse("83", in: 60...100), 83)
         XCTAssertEqual(PercentField.parse(" 80% ", in: 60...100), 80)
@@ -173,6 +184,7 @@ final class BatteryCoreTests: XCTestCase {
         s.devices[0].appearance = DeviceAppearance(symbol: "computermouse.fill", tint: .purple)
         s.devices[2].appearance = DeviceAppearance(symbol: "magicmouse.fill", tint: DeviceTint(rawValue: "#FF6FB5"))
         s.fullThreshold = 55
+        s.mediumThreshold = 59
         for scheme in [ColorScheme.light, .dark] {
             let view = VStack(alignment: .leading, spacing: 20) {
                 ForEach(BarStyle.allCases) { BarLabel(snapshot: s, style: $0) }

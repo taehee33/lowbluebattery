@@ -33,7 +33,15 @@ struct SettingsView: View {
                 }
             }
             Section("배터리 기준과 알림") {
+                Toggle(isOn: $model.showsLevels) {
+                    Text("잔량에 따라 초록, 노랑, 빨강으로 표시")
+                    Text(model.showsLevels ? "노란색 기준보다 높으면 초록색입니다." : "부족한 기기만 빨간색으로 표시합니다.").font(.caption)
+                }
                 PercentField("빨간색으로 표시", suffix: "이하", value: $model.lowThreshold, in: 5...50)
+                if model.showsLevels {
+                    PercentField("노란색으로 표시", suffix: "이하", value: $model.mediumThreshold,
+                                 in: (model.lowThreshold + Snapshot.levelGap)...95)
+                }
                 PercentField("충전 완료로 표시", suffix: "이상", value: $model.fullThreshold, in: 60...100)
                 Toggle("배터리 부족과 충전 완료 알림 받기", isOn: $model.alertsEnabled)
             }
