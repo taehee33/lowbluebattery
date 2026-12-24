@@ -20,6 +20,13 @@ final class BatteryModel: ObservableObject {
             publishToWidget()
         }
     }
+    @Published var fullThreshold: Int {
+        didSet {
+            defaults.set(fullThreshold, forKey: "fullThreshold")
+            snapshot.fullThreshold = fullThreshold
+            publishToWidget()
+        }
+    }
     @Published var alertsEnabled: Bool {
         didSet {
             defaults.set(alertsEnabled, forKey: "alertsEnabled")
@@ -37,10 +44,13 @@ final class BatteryModel: ObservableObject {
     private var refreshAgain = false
 
     init() {
-        defaults.register(defaults: ["lowThreshold": 25, "alertsEnabled": true])
+        defaults.register(defaults: ["lowThreshold": 25, "fullThreshold": Snapshot.standardFullThreshold,
+                                     "alertsEnabled": true])
         let threshold = defaults.integer(forKey: "lowThreshold")
+        let full = defaults.integer(forKey: "fullThreshold")
         barStyle = defaults.string(forKey: "barStyle").flatMap(BarStyle.init) ?? .standard
         lowThreshold = threshold
+        fullThreshold = full
         alertsEnabled = defaults.bool(forKey: "alertsEnabled")
         let hidden = Set(defaults.stringArray(forKey: "hiddenDevices") ?? [])
         hiddenIDs = hidden
@@ -51,6 +61,7 @@ final class BatteryModel: ObservableObject {
             .flatMap { try? JSONDecoder().decode(AlertPolicy.self, from: $0) } ?? AlertPolicy()
         var saved = SnapshotStore.load() ?? Snapshot(devices: [], lowThreshold: threshold, updatedAt: .now)
         saved.lowThreshold = threshold
+        saved.fullThreshold = full
         snapshot = Self.arranged(saved, styles, hidden)
     }
 
@@ -92,13 +103,16 @@ final class BatteryModel: ObservableObject {
         let accessories = await Task.detached { AccessorySource.read() }.value
         let devices = DeviceMerger.merge(ghub: ghub, accessories: estimator.apply(to: accessories),
                                          previous: snapshot.all)
-        snapshot = Self.arranged(Snapshot(devices: devices, lowThreshold: lowThreshold, updatedAt: .now),
+        snapshot = Self.arranged(Snapshot(devices: devices, lowThreshold: lowThreshold,
+                                          fullThreshold: fullThreshold, updatedAt: .now),
                                  appearances, hiddenIDs)
         publishToWidget()
         sendAlerts()
     }
 
-    func setAppearance(_ appearance: DeviceAppearance, for id: String) {
+    func editAppearance(of id: String, _ edit: AppearanceEdit) {
+        var appearance = appearances[id] ?? DeviceAppearance()
+        edit(&appearance)
         appearances[id] = appearance == DeviceAppearance() ? nil : appearance
         defaults.set(try? JSONEncoder().encode(appearances), forKey: "appearances")
         rearrange()
@@ -159,7 +173,7 @@ final class BatteryModel: ObservableObject {
     private func sendAlerts() {
         // 알림이 꺼져 있을 때는 상태를 기록하지 않아, 다시 켜면 현재 부족한 기기를 알려준다.
         guard alertsEnabled else { return }
-        for alert in alertPolicy.evaluate(snapshot.devices, threshold: lowThreshold) {
+        for alert in alertPolicy.evaluate(snapshot.devices, threshold: lowThreshold, fullThreshold: fullThreshold) {
             let content = UNMutableNotificationContent()
             content.sound = .default
             let id: String
@@ -170,7 +184,7 @@ final class BatteryModel: ObservableObject {
                 id = "low-\(d.id)"
             case .full(let d):
                 content.title = "\(d.name) 충전 완료"
-                content.body = "충전 케이블을 분리해도 됩니다."
+                content.body = "\(d.percent)%까지 충전됐습니다. 충전 케이블을 분리해도 됩니다."
                 id = "full-\(d.id)"
             }
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))

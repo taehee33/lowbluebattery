@@ -1,19 +1,45 @@
 import SwiftUI
 
-/// 빨간색은 배터리 부족 표시로만 쓰므로 고를 수 있는 색에서 뺐다.
-public enum DeviceTint: String, Codable, CaseIterable, Identifiable, Sendable {
-    case blue, teal, green, yellow, purple, brown
+/// 기기 아이콘의 색. 기본 색 이름이나 직접 고른 색의 "#RRGGBB"를 저장한다.
+/// 빨간색은 배터리 부족 표시와 헷갈려서 기본 색에서 뺐다.
+public struct DeviceTint: RawRepresentable, Codable, Hashable, Identifiable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
     public var id: String { rawValue }
-    public var color: Color {
+
+    public static let blue = DeviceTint(rawValue: "blue")
+    public static let teal = DeviceTint(rawValue: "teal")
+    public static let green = DeviceTint(rawValue: "green")
+    public static let yellow = DeviceTint(rawValue: "yellow")
+    public static let purple = DeviceTint(rawValue: "purple")
+    public static let brown = DeviceTint(rawValue: "brown")
+    public static let presets = [blue, teal, green, yellow, purple, brown]
+
+    public init?(_ color: NSColor) {
+        guard let c = color.usingColorSpace(.sRGB) else { return nil }
+        let parts = [c.redComponent, c.greenComponent, c.blueComponent].map { Int((min(1, max(0, $0)) * 255).rounded()) }
+        rawValue = String(format: "#%02X%02X%02X", parts[0], parts[1], parts[2])
+    }
+
+    public var isCustom: Bool { !Self.presets.contains(self) }
+
+    public var nsColor: NSColor {
         switch self {
-        case .blue: .blue
-        case .teal: .teal
-        case .green: .green
-        case .yellow: .yellow
-        case .purple: .purple
-        case .brown: .brown
+        case .blue: return .systemBlue
+        case .teal: return .systemTeal
+        case .green: return .systemGreen
+        case .yellow: return .systemYellow
+        case .purple: return .systemPurple
+        case .brown: return .systemBrown
+        default:
+            guard rawValue.count == 7, rawValue.hasPrefix("#"), let v = UInt32(rawValue.dropFirst(), radix: 16) else { return .labelColor }
+            return NSColor(srgbRed: Double(v >> 16 & 0xFF) / 255, green: Double(v >> 8 & 0xFF) / 255,
+                           blue: Double(v & 0xFF) / 255, alpha: 1)
         }
     }
+
+    public var color: Color { Color(nsColor: nsColor) }
+
     public var title: String {
         switch self {
         case .blue: "파랑"
@@ -22,6 +48,7 @@ public enum DeviceTint: String, Codable, CaseIterable, Identifiable, Sendable {
         case .yellow: "노랑"
         case .purple: "보라"
         case .brown: "갈색"
+        default: rawValue
         }
     }
 }
@@ -47,6 +74,9 @@ public struct DeviceAppearance: Codable, Equatable, Sendable {
     }
 }
 
+/// 지금 저장된 모양과 색에 적용할 변경. 색상 창이 열린 채 모양을 바꿔도 서로 덮어쓰지 않는다.
+public typealias AppearanceEdit = (inout DeviceAppearance) -> Void
+
 struct DeviceIcon: View {
     let device: Device
     var low = false
@@ -59,9 +89,9 @@ struct DeviceIcon: View {
 /// 설정에서 모양과 색을 고르는 화면.
 public struct AppearancePicker: View {
     let device: Device
-    let change: (DeviceAppearance) -> Void
+    let change: (AppearanceEdit) -> Void
 
-    public init(device: Device, change: @escaping (DeviceAppearance) -> Void) {
+    public init(device: Device, change: @escaping (AppearanceEdit) -> Void) {
         self.device = device
         self.change = change
     }
@@ -74,7 +104,7 @@ public struct AppearancePicker: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 6), spacing: 6) {
                 ForEach(DeviceSymbol.choices, id: \.symbol) { choice in
                     let selected = device.symbol == choice.symbol
-                    Button { change(DeviceAppearance(symbol: choice.symbol, tint: current.tint)) } label: {
+                    Button { change { $0.symbol = choice.symbol } } label: {
                         Image(systemName: choice.symbol)
                             .font(.system(size: 15))
                             .foregroundStyle(current.tint?.color ?? .primary)
@@ -87,21 +117,46 @@ public struct AppearancePicker: View {
                 }
             }
             Text("색").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 swatch(nil)
-                ForEach(DeviceTint.allCases) { swatch($0) }
+                ForEach(DeviceTint.presets) { swatch($0) }
+                customSwatch
             }
-            .padding(.leading, 4)
-            Button("기본값으로 되돌리기") { change(DeviceAppearance()) }
+            Button("기본값으로 되돌리기") { change { $0 = DeviceAppearance() } }
                 .controlSize(.small).padding(.top, 6)
         }
         .padding(14)
+        .onAppear { TintPanel.shared.close(unlessFor: device.id) }
+    }
+
+    /// 무지개 테두리 안에 직접 고른 색을 보여준다. 누르면 색상 창이 열린다.
+    private var customSwatch: some View {
+        let custom = current.tint.flatMap { $0.isCustom ? $0 : nil }
+        let rainbow = AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center)
+        return Button {
+            TintPanel.shared.open(for: device) { tint in change { $0.tint = tint } }
+        } label: {
+            ZStack {
+                Circle().fill(rainbow)
+                if let custom {
+                    Circle().fill(custom.color).padding(3)
+                } else {
+                    Image(systemName: "plus").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: 18, height: 18)
+            .padding(3)
+            .overlay(Circle().strokeBorder(.primary.opacity(custom == nil ? 0 : 0.7), lineWidth: 1.5))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain).help("직접 고르기").accessibilityLabel("색 직접 고르기")
+        .accessibilityAddTraits(custom == nil ? [] : .isSelected)
     }
 
     private func swatch(_ tint: DeviceTint?) -> some View {
         let selected = current.tint == tint
         let title = tint?.title ?? "기본색"
-        return Button { change(DeviceAppearance(symbol: current.symbol, tint: tint)) } label: {
+        return Button { change { $0.tint = tint } } label: {
             Circle().fill(tint?.color ?? .primary)
                 .frame(width: 18, height: 18)
                 .padding(3)
@@ -117,10 +172,10 @@ public struct AppearancePicker: View {
 public struct DeviceSettingRow: View {
     let device: Device
     @Binding var isShown: Bool
-    let change: (DeviceAppearance) -> Void
+    let change: (AppearanceEdit) -> Void
     @State private var isPicking = false
 
-    public init(device: Device, isShown: Binding<Bool>, change: @escaping (DeviceAppearance) -> Void) {
+    public init(device: Device, isShown: Binding<Bool>, change: @escaping (AppearanceEdit) -> Void) {
         self.device = device
         self._isShown = isShown
         self.change = change

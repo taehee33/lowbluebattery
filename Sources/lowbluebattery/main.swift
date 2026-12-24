@@ -25,7 +25,7 @@ private struct PanelRoot: View {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private let model = BatteryModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
@@ -85,11 +85,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             window.title = "lowbluebattery 설정"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             settingsWindow = window
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        // 입력하던 숫자를 확정한다.
+        settingsWindow?.makeFirstResponder(nil)
+        TintPanel.shared.close()
     }
 
     /// 이미 실행 중인 앱을 다시 열면 설정을 보여준다.

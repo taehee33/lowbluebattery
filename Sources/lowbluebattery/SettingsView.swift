@@ -26,15 +26,15 @@ struct SettingsView: View {
                     ForEach(model.snapshot.all.sorted { $0.name < $1.name }) { device in
                         DeviceSettingRow(device: device, isShown: Binding(
                             get: { model.isShown(device.id) }, set: { model.setShown($0, for: device.id) }
-                        )) { model.setAppearance($0, for: device.id) }
+                        )) { model.editAppearance(of: device.id, $0) }
                     }
                 } header: { Text("기기") } footer: {
                     Text("끈 기기는 메뉴바, 위젯, 알림에서 빠집니다.").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("배터리 부족") {
-                Stepper("\(model.lowThreshold)% 이하일 때 빨간색으로 표시",
-                        value: $model.lowThreshold, in: 5...50, step: 5)
+            Section("배터리 기준과 알림") {
+                PercentField("빨간색으로 표시", suffix: "이하", value: $model.lowThreshold, in: 5...50)
+                PercentField("충전 완료로 표시", suffix: "이상", value: $model.fullThreshold, in: 60...100)
                 Toggle("배터리 부족과 충전 완료 알림 받기", isOn: $model.alertsEnabled)
             }
             Section("일반") {

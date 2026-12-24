@@ -14,7 +14,8 @@ public struct AlertPolicy: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public mutating func evaluate(_ devices: [Device], threshold: Int) -> [BatteryAlert] {
+    public mutating func evaluate(_ devices: [Device], threshold: Int,
+                                  fullThreshold: Int = Snapshot.standardFullThreshold) -> [BatteryAlert] {
         var alerts: [BatteryAlert] = []
         for d in devices where d.isConnected {
             if d.isLow(threshold: threshold) {
@@ -22,9 +23,9 @@ public struct AlertPolicy: Codable, Equatable, Sendable {
             } else if (d.isCharging && !d.isChargingEstimated) || d.percent >= threshold + Self.rearmMargin {
                 lowNotified.remove(d.id)
             }
-            if d.isFull || (d.isCharging && d.percent >= 100) {
+            if d.isChargeComplete(threshold: fullThreshold) {
                 if fullNotified.insert(d.id).inserted { alerts.append(.full(d)) }
-            } else if d.percent < 100 - Self.rearmMargin {
+            } else if d.percent < fullThreshold - Self.rearmMargin {
                 fullNotified.remove(d.id)
             }
         }

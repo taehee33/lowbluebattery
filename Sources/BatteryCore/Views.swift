@@ -148,7 +148,7 @@ public struct PanelView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(d.name).lineLimit(1)
-                        Text(d.detail()).font(.caption).foregroundStyle(.secondary)
+                        Text(d.detail(fullThreshold: snapshot.fullThreshold)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
                     PercentText(device: d, low: low).fontWeight(.medium)

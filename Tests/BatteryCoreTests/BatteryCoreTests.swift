@@ -114,6 +114,50 @@ final class BatteryCoreTests: XCTestCase {
         XCTAssertEqual(p.evaluate([device("m", 21)], threshold: 25).count, 0)
     }
 
+    func testTintKeepsOldFormatAndStoresCustomColor() throws {
+        let old = try JSONDecoder().decode(DeviceAppearance.self, from: Data(#"{"tint":"purple"}"#.utf8))
+        XCTAssertEqual(old.tint, .purple)
+        let custom = try XCTUnwrap(DeviceTint(NSColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1)))
+        XCTAssertEqual(custom.rawValue, "#FF8000")
+        XCTAssertTrue(custom.isCustom)
+        XCTAssertEqual(DeviceTint(custom.nsColor), custom)
+        let saved = try JSONEncoder().encode(DeviceAppearance(tint: custom))
+        XCTAssertEqual(String(decoding: saved, as: UTF8.self), ##"{"tint":"#FF8000"}"##)
+        XCTAssertEqual(try JSONDecoder().decode(DeviceAppearance.self, from: saved).tint, custom)
+        XCTAssertEqual(DeviceTint(rawValue: "#-12345").nsColor.alphaComponent, NSColor.labelColor.alphaComponent)
+    }
+
+    func testFullThreshold() throws {
+        let charging = device("m", 80, charging: true)
+        XCTAssertEqual(charging.detail(fullThreshold: 80), "블루투스 · 충전 완료")
+        XCTAssertEqual(charging.detail(fullThreshold: 85), "블루투스 · 충전 중")
+        XCTAssertEqual(device("m", 90).detail(fullThreshold: 80), "블루투스", "충전 중이 아니면 완료가 아니다")
+        var p = AlertPolicy()
+        XCTAssertEqual(p.evaluate([device("m", 79, charging: true)], threshold: 25, fullThreshold: 80), [])
+        XCTAssertEqual(p.evaluate([charging], threshold: 25, fullThreshold: 80), [.full(charging)])
+        XCTAssertEqual(p.evaluate([device("m", 95, charging: true)], threshold: 25, fullThreshold: 80), [])
+        XCTAssertEqual(p.evaluate([device("m", 74)], threshold: 25, fullThreshold: 80), [])
+        XCTAssertEqual(p.evaluate([charging], threshold: 25, fullThreshold: 80).count, 1)
+    }
+
+    @MainActor func testPercentInput() {
+        XCTAssertEqual(PercentField.parse("83", in: 60...100), 83)
+        XCTAssertEqual(PercentField.parse(" 80% ", in: 60...100), 80)
+        XCTAssertEqual(PercentField.parse("1", in: 60...100), 60)
+        XCTAssertEqual(PercentField.parse("99999999999999999999999", in: 60...100), 100)
+        XCTAssertEqual(PercentField.parse("-3", in: 5...50), 5)
+        for bad in ["", "abc", "nan", "inf"] { XCTAssertNil(PercentField.parse(bad, in: 5...50), bad) }
+    }
+
+    func testSnapshotWithoutFullThresholdStillLoads() throws {
+        let s = Snapshot(devices: [device("m", 50)], lowThreshold: 25, fullThreshold: 80, updatedAt: .now)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any])
+        XCTAssertEqual(json.removeValue(forKey: "fullThreshold") as? Int, 80)
+        let old = try JSONDecoder().decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(old.fullThreshold, 100)
+        XCTAssertEqual(old.devices, s.devices)
+    }
+
     func testDefaultStyleIsAllDevices() { XCTAssertEqual(BarStyle.standard, .all) }
 
     /// DB_RENDER_DIR을 주면 화면을 PNG로 저장해 눈으로 확인할 수 있다.
@@ -127,12 +171,14 @@ final class BatteryCoreTests: XCTestCase {
             Device(id: "3", name: "MX Master 3S", kind: .mouse, percent: 60, connection: "블루투스"), gone,
         ], lowThreshold: 25, updatedAt: .now)
         s.devices[0].appearance = DeviceAppearance(symbol: "computermouse.fill", tint: .purple)
-        s.devices[2].appearance = DeviceAppearance(symbol: "magicmouse.fill", tint: .blue)
+        s.devices[2].appearance = DeviceAppearance(symbol: "magicmouse.fill", tint: DeviceTint(rawValue: "#FF6FB5"))
+        s.fullThreshold = 55
         for scheme in [ColorScheme.light, .dark] {
             let view = VStack(alignment: .leading, spacing: 20) {
                 ForEach(BarStyle.allCases) { BarLabel(snapshot: s, style: $0) }
-                HStack { ForEach(DeviceTint.allCases) { Circle().fill($0.color).frame(width: 18) }; Circle().fill(.red).frame(width: 18) }.frame(height: 18)
+                HStack { ForEach(DeviceTint.presets) { Circle().fill($0.color).frame(width: 18) }; Circle().fill(.red).frame(width: 18) }.frame(height: 18)
                 PanelView(snapshot: s, notice: "G HUB에 연결할 수 없어 블루투스 기기만 갱신했습니다.", isRefreshing: false, refresh: {}, openSettings: {}, quit: {})
+                HStack { ForEach(s.devices.prefix(3)) { AppearancePicker(device: $0) { _ in }.border(.gray) } }
                 SmallWidgetView(snapshot: s, now: .now.addingTimeInterval(3600)).padding(16).frame(width: 158, height: 158).border(.gray)
                 MediumWidgetView(snapshot: s, now: .now).padding(16).frame(width: 338, height: 158).border(.gray)
             }
