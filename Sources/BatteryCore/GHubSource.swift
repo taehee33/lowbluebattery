@@ -73,6 +73,7 @@ public enum GHubSource {
         struct Payload: Decodable {
             let percentage: Double?
             let mileage: Double?
+            let batteryMileageSupport: String?
             let charging: Bool?
             let fullyCharged: Bool?
         }
@@ -101,8 +102,10 @@ public enum GHubSource {
         case "WIRED", "USB": "USB 케이블"
         default: info.displayConnectionType == "LIGHTSPEED" ? "LIGHTSPEED" : "무선 수신기"
         }
+        // 충전 중에도 남겨 두어야 설정에서 남은 시간을 주는 기기인지 알 수 있다.
+        let hours = p.batteryMileageSupport == "MILEAGE_NOT_SUPPORTED" ? nil : p.mileage
         return Device(id: "\(Device.logitechVendorID)-\(info.pid)", name: name, kind: kind,
                       percent: Int(percent.rounded()), isCharging: charging, isFull: full,
-                      connection: connection, hoursLeft: charging ? nil : p.mileage)
+                      connection: connection, hoursLeft: hours, source: .ghub)
     }
 }

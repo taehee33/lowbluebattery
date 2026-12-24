@@ -23,6 +23,17 @@ public enum DeviceKind: String, Codable, Sendable {
     }
 }
 
+/// 배터리 값을 읽어온 곳.
+public enum BatterySource: String, Codable, Sendable {
+    case ghub, macOS
+    public var title: String {
+        switch self {
+        case .ghub: "G HUB"
+        case .macOS: "macOS 블루투스 정보"
+        }
+    }
+}
+
 public struct Device: Codable, Identifiable, Equatable, Sendable {
     public static let logitechVendorID = 0x046D
     static let appleVendorIDs = [0x004C, 0x05AC]
@@ -36,8 +47,11 @@ public struct Device: Codable, Identifiable, Equatable, Sendable {
     public var isChargingEstimated = false
     public var isFull: Bool
     public var connection: String
-    /// G HUB가 주는 남은 시간 추정치. 블루투스 기기는 값이 없다.
+    /// G HUB가 지금의 소비 전력으로 계산한 남은 시간. 값을 주지 않는 기기는 nil이다.
     public var hoursLeft: Double?
+    /// 사용자가 남은 시간을 껐으면 true.
+    public var hidesHoursLeft: Bool?
+    public var source: BatterySource?
     public var vendorID: Int
     public var lastSeen: Date
     public var isConnected: Bool
@@ -45,7 +59,8 @@ public struct Device: Codable, Identifiable, Equatable, Sendable {
 
     public init(id: String, name: String, kind: DeviceKind, percent: Int, isCharging: Bool = false,
                 isFull: Bool = false, connection: String, hoursLeft: Double? = nil,
-                vendorID: Int = Device.logitechVendorID, lastSeen: Date = .now, isConnected: Bool = true) {
+                vendorID: Int = Device.logitechVendorID, lastSeen: Date = .now, isConnected: Bool = true,
+                source: BatterySource? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -57,6 +72,7 @@ public struct Device: Codable, Identifiable, Equatable, Sendable {
         self.vendorID = vendorID
         self.lastSeen = lastSeen
         self.isConnected = isConnected
+        self.source = source
     }
 
     public var symbol: String {
@@ -78,8 +94,13 @@ public struct Device: Codable, Identifiable, Equatable, Sendable {
         }
         if isChargeComplete(threshold: fullThreshold) { return "\(connection) · 충전 완료" }
         if isCharging { return "\(connection) · \(isChargingEstimated ? "충전 중(추정)" : "충전 중")" }
-        if let h = hoursLeft, h > 0 { return "\(connection) · \(Self.remaining(h))" }
+        if hidesHoursLeft != true, let h = hoursLeft, h > 0 { return "\(connection) · \(Self.remaining(h))" }
         return connection
+    }
+
+    /// 설정에 보여주는 값의 출처.
+    var sourceNote: String? {
+        source.map { "출처: \($0.title)" + (hoursLeft == nil ? " · 남은 시간은 제공하지 않음" : "") }
     }
 
     static func remaining(_ hours: Double) -> String {

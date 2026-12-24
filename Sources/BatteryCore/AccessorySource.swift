@@ -44,7 +44,7 @@ public enum AccessorySource {
                       name: name, kind: kind, percent: percent, isCharging: charging,
                       isFull: d["Is Charged"] as? Bool ?? false,
                       connection: (d["Transport Type"] as? String)?.hasPrefix("Bluetooth") == false ? "유선" : "블루투스",
-                      vendorID: vendor)
+                      vendorID: vendor, source: .macOS)
     }
 
     /// macOS는 G715 키보드도 "Mouse"로 분류하므로 HID 용도를 먼저 보고 분류는 마지막에 쓴다.

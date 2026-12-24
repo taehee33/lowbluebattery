@@ -168,16 +168,19 @@ public struct AppearancePicker: View {
     }
 }
 
-/// 설정 목록의 한 줄. 아이콘을 바꾸거나 기기를 숨긴다.
+/// 설정의 기기 항목. 아이콘을 바꾸거나 기기를 숨기고, 값을 주는 기기는 남은 시간도 켜고 끈다.
 public struct DeviceSettingRow: View {
     let device: Device
     @Binding var isShown: Bool
+    @Binding var showsHoursLeft: Bool
     let change: (AppearanceEdit) -> Void
     @State private var isPicking = false
 
-    public init(device: Device, isShown: Binding<Bool>, change: @escaping (AppearanceEdit) -> Void) {
+    public init(device: Device, isShown: Binding<Bool>, showsHoursLeft: Binding<Bool>,
+                change: @escaping (AppearanceEdit) -> Void) {
         self.device = device
         self._isShown = isShown
+        self._showsHoursLeft = showsHoursLeft
         self.change = change
     }
 
@@ -193,6 +196,17 @@ public struct DeviceSettingRow: View {
             }
         } label: {
             Text(device.name).lineLimit(1).foregroundStyle(isShown ? .primary : .secondary)
+            if let note = device.sourceNote { Text(note).font(.caption) }
+        }
+        if device.hoursLeft != nil {
+            Toggle(isOn: $showsHoursLeft) {
+                Text("남은 시간 표시")
+                Text("G HUB가 지금 소비 전력으로 계산한 값").font(.caption)
+            }
+            .toggleStyle(.switch).controlSize(.small)
+            .padding(.leading, 16)
+            .disabled(!isShown)
+            .accessibilityLabel("\(device.name) 남은 시간 표시")
         }
     }
 }

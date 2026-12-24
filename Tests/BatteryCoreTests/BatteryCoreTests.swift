@@ -140,6 +140,26 @@ final class BatteryCoreTests: XCTestCase {
         XCTAssertEqual(p.evaluate([charging], threshold: 25, fullThreshold: 80).count, 1)
     }
 
+    func testHoursLeftToggleAndSource() throws {
+        let info = GHubSource.parseDeviceList(Data(#"{"payload":{"deviceInfos":[{"id":"d","pid":1,"deviceType":"MOUSE","displayName":"M","displayConnectionType":"LIGHTSPEED"}]}}"#.utf8))[0]
+        func parse(_ fields: String) throws -> Device {
+            try XCTUnwrap(GHubSource.parseBattery(Data(#"{"payload":{"percentage":97,\#(fields)}}"#.utf8), info: info))
+        }
+        var d = try parse(#""mileage":18.36,"batteryMileageSupport":"MILEAGE_SUPPORTED""#)
+        XCTAssertEqual(d.detail(), "LIGHTSPEED · 약 18시간 남음")
+        XCTAssertEqual(d.sourceNote, "출처: G HUB")
+        d.hidesHoursLeft = true
+        XCTAssertEqual(d.detail(), "LIGHTSPEED")
+        XCTAssertEqual(try JSONDecoder().decode(Device.self, from: JSONEncoder().encode(d)), d)
+        let charging = try parse(#""mileage":18.36,"charging":true"#)
+        XCTAssertNotNil(charging.hoursLeft, "충전 중에도 설정 항목이 남아 있어야 한다")
+        XCTAssertEqual(charging.detail(), "LIGHTSPEED · 충전 중")
+        XCTAssertNil(try parse(#""mileage":0,"batteryMileageSupport":"MILEAGE_NOT_SUPPORTED""#).hoursLeft)
+        let keyboard = AccessorySource.parse(["Type": "Accessory Source", "Name": "G715", "Current Capacity": 68]) { _, _ in 6 }
+        XCTAssertEqual(keyboard?.sourceNote, "출처: macOS 블루투스 정보 · 남은 시간은 제공하지 않음")
+        XCTAssertNil(device("old", 50).sourceNote)
+    }
+
     func testLevels() throws {
         var s = Snapshot(devices: [], lowThreshold: 25, mediumThreshold: 50, updatedAt: .now)
         XCTAssertEqual([25, 26, 50, 51].map { s.level(of: device("m", $0)) }, [.low, .medium, .medium, .high])

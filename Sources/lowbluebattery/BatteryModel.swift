@@ -51,6 +51,7 @@ final class BatteryModel: ObservableObject {
     }
 
     private var hiddenIDs: Set<String>
+    private var hoursHiddenIDs: Set<String>
     private var estimator = ChargeEstimator()
     private var appearances: [String: DeviceAppearance]
     private let defaults = UserDefaults.standard
@@ -75,6 +76,8 @@ final class BatteryModel: ObservableObject {
         alertsEnabled = defaults.bool(forKey: "alertsEnabled")
         let hidden = Set(defaults.stringArray(forKey: "hiddenDevices") ?? [])
         hiddenIDs = hidden
+        let hoursHidden = Set(defaults.stringArray(forKey: "hoursHiddenDevices") ?? [])
+        hoursHiddenIDs = hoursHidden
         let styles = defaults.data(forKey: "appearances")
             .flatMap { try? JSONDecoder().decode([String: DeviceAppearance].self, from: $0) } ?? [:]
         appearances = styles
@@ -84,7 +87,7 @@ final class BatteryModel: ObservableObject {
         saved.lowThreshold = threshold
         saved.mediumThreshold = levels ? medium : nil
         saved.fullThreshold = full
-        snapshot = Self.arranged(saved, styles, hidden)
+        snapshot = Self.arranged(saved, styles, hidden, hoursHidden)
     }
 
     func start() {
@@ -128,7 +131,7 @@ final class BatteryModel: ObservableObject {
         snapshot = Self.arranged(Snapshot(devices: devices, lowThreshold: lowThreshold,
                                           mediumThreshold: showsLevels ? mediumThreshold : nil,
                                           fullThreshold: fullThreshold, updatedAt: .now),
-                                 appearances, hiddenIDs)
+                                 appearances, hiddenIDs, hoursHiddenIDs)
         publishToWidget()
         sendAlerts()
     }
@@ -149,17 +152,26 @@ final class BatteryModel: ObservableObject {
         rearrange()
     }
 
+    func showsHoursLeft(_ id: String) -> Bool { !hoursHiddenIDs.contains(id) }
+
+    func setShowsHoursLeft(_ shown: Bool, for id: String) {
+        if shown { hoursHiddenIDs.remove(id) } else { hoursHiddenIDs.insert(id) }
+        defaults.set(hoursHiddenIDs.sorted(), forKey: "hoursHiddenDevices")
+        rearrange()
+    }
+
     private func rearrange() {
-        snapshot = Self.arranged(snapshot, appearances, hiddenIDs)
+        snapshot = Self.arranged(snapshot, appearances, hiddenIDs, hoursHiddenIDs)
         publishToWidget()
     }
 
     /// 고른 아이콘을 입히고 숨긴 기기를 따로 뺀다.
     private static func arranged(_ snapshot: Snapshot, _ appearances: [String: DeviceAppearance],
-                                 _ hiddenIDs: Set<String>) -> Snapshot {
+                                 _ hiddenIDs: Set<String>, _ hoursHiddenIDs: Set<String>) -> Snapshot {
         let styled = snapshot.all.map { d in
             var d = d
             d.appearance = appearances[d.id]
+            d.hidesHoursLeft = hoursHiddenIDs.contains(d.id) ? true : nil
             return d
         }
         var result = snapshot

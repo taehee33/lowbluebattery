@@ -26,6 +26,8 @@ struct SettingsView: View {
                     ForEach(model.snapshot.all.sorted { $0.name < $1.name }) { device in
                         DeviceSettingRow(device: device, isShown: Binding(
                             get: { model.isShown(device.id) }, set: { model.setShown($0, for: device.id) }
+                        ), showsHoursLeft: Binding(
+                            get: { model.showsHoursLeft(device.id) }, set: { model.setShowsHoursLeft($0, for: device.id) }
                         )) { model.editAppearance(of: device.id, $0) }
                     }
                 } header: { Text("기기") } footer: {
