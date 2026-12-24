@@ -1,0 +1,151 @@
+import Foundation
+
+public enum DeviceKind: String, Codable, Sendable {
+    case mouse, keyboard, trackpad, headset, other
+
+    public var symbol: String {
+        switch self {
+        case .mouse: "computermouse"
+        case .keyboard: "keyboard"
+        case .trackpad: "rectangle.and.hand.point.up.left"
+        case .headset: "headphones"
+        case .other: "dot.radiowaves.left.and.right"
+        }
+    }
+
+    public static func guess(fromName name: String) -> DeviceKind {
+        let n = name.lowercased()
+        if n.contains("trackpad") || n.contains("트랙패드") { return .trackpad }
+        if n.contains("keyboard") || n.contains("keys") || n.contains("키보드") { return .keyboard }
+        if n.contains("mouse") || n.contains("master") || n.contains("anywhere") || n.contains("마우스") { return .mouse }
+        if n.contains("headset") || n.contains("headphone") || n.contains("airpods") || n.contains("beats") { return .headset }
+        return .other
+    }
+}
+
+public struct Device: Codable, Identifiable, Equatable, Sendable {
+    public static let logitechVendorID = 0x046D
+    static let appleVendorIDs = [0x004C, 0x05AC]
+
+    public var id: String
+    public var name: String
+    public var kind: DeviceKind
+    public var percent: Int
+    public var isCharging: Bool
+    /// 기기가 알려준 값이 아니라 잔량이 오르는 것을 보고 추정한 충전 상태인지.
+    public var isChargingEstimated = false
+    public var isFull: Bool
+    public var connection: String
+    /// G HUB가 주는 남은 시간 추정치. 블루투스 기기는 값이 없다.
+    public var hoursLeft: Double?
+    public var vendorID: Int
+    public var lastSeen: Date
+    public var isConnected: Bool
+    public var appearance: DeviceAppearance?
+
+    public init(id: String, name: String, kind: DeviceKind, percent: Int, isCharging: Bool = false,
+                isFull: Bool = false, connection: String, hoursLeft: Double? = nil,
+                vendorID: Int = Device.logitechVendorID, lastSeen: Date = .now, isConnected: Bool = true) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.percent = min(100, max(0, percent))
+        self.isCharging = isCharging
+        self.isFull = isFull
+        self.connection = connection
+        self.hoursLeft = hoursLeft
+        self.vendorID = vendorID
+        self.lastSeen = lastSeen
+        self.isConnected = isConnected
+    }
+
+    public var symbol: String {
+        if let chosen = appearance?.symbol { return chosen }
+        let isMagicMouse = kind == .mouse && Self.appleVendorIDs.contains(vendorID)
+        return isMagicMouse ? "magicmouse" : kind.symbol
+    }
+
+    public func isLow(threshold: Int) -> Bool { !isCharging && percent <= threshold }
+
+    public func detail(now: Date = .now) -> String {
+        guard isConnected else {
+            let f = RelativeDateTimeFormatter()
+            f.locale = Locale(identifier: "ko_KR")
+            return "연결 안 됨 · \(f.localizedString(for: lastSeen, relativeTo: now)) 확인"
+        }
+        if isFull { return "\(connection) · 충전 완료" }
+        if isCharging { return "\(connection) · \(isChargingEstimated ? "충전 중(추정)" : "충전 중")" }
+        if let h = hoursLeft, h > 0 { return "\(connection) · \(Self.remaining(h))" }
+        return connection
+    }
+
+    static func remaining(_ hours: Double) -> String {
+        if hours < 1 { return "1시간 미만 남음" }
+        if hours < 48 { return "약 \(Int(hours.rounded()))시간 남음" }
+        return "약 \(Int((hours / 24).rounded()))일 남음"
+    }
+}
+
+/// 앱이 저장하고 위젯이 읽는 데이터.
+public struct Snapshot: Codable, Equatable, Sendable {
+    public var devices: [Device]
+    /// 사용자가 숨긴 기기. 설정에서 다시 켤 수 있도록 함께 저장한다.
+    public var hidden: [Device]
+    public var lowThreshold: Int
+    public var updatedAt: Date
+
+    public var all: [Device] { devices + hidden }
+
+    public init(devices: [Device], hidden: [Device] = [], lowThreshold: Int, updatedAt: Date) {
+        self.devices = devices
+        self.hidden = hidden
+        self.lowThreshold = lowThreshold
+        self.updatedAt = updatedAt
+    }
+
+    public var lowest: Device? { devices.first(where: \.isConnected) ?? devices.first }
+}
+
+public enum DeviceMerger {
+    /// 연결이 끊긴 기기를 목록에 남겨두는 시간.
+    public static let keepDisconnected: TimeInterval = 24 * 60 * 60
+
+    /// 같은 기기가 양쪽에 있으면 정보가 더 많은 G HUB 값을 쓴다.
+    /// 이번에 보이지 않은 기기는 하루 동안 '연결 안 됨'으로 남긴다.
+    public static func merge(ghub: [Device], accessories: [Device], previous: [Device],
+                             now: Date = .now) -> [Device] {
+        var byID: [String: Device] = [:]
+        for d in previous where now.timeIntervalSince(d.lastSeen) < keepDisconnected {
+            var old = d
+            old.isConnected = false
+            old.isCharging = false
+            old.isChargingEstimated = false
+            old.isFull = false
+            byID[d.id] = old
+        }
+        for d in accessories { byID[d.id] = d }
+        for d in ghub { byID[d.id] = d }
+        return sorted(Array(byID.values))
+    }
+
+    /// 연결된 기기를 앞에, 그 안에서는 잔량이 낮은 기기를 앞에 둔다.
+    public static func sorted(_ devices: [Device]) -> [Device] {
+        devices.sorted {
+            if $0.isConnected != $1.isConnected { return $0.isConnected }
+            if $0.percent != $1.percent { return $0.percent < $1.percent }
+            return $0.id < $1.id
+        }
+    }
+
+    /// 같은 제품을 두 개 쓰는 경우 뒤에 번호를 붙여 구분한다.
+    static func uniqued(_ devices: [Device]) -> [Device] {
+        var seen: [String: Int] = [:]
+        return devices.map { d in
+            var d = d
+            let n = seen[d.id, default: 0]
+            seen[d.id] = n + 1
+            if n > 0 { d.id += "#\(n + 1)" }
+            return d
+        }
+    }
+}
